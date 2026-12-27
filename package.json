@@ -1,0 +1,13 @@
+{
+  "name": "preproom-mern",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node dev.mjs",
+    "start": "node server/server.js",
+    "render-build": "npm --prefix server install && npm --prefix client install && npm --prefix client run build",
+    "build": "npm --prefix client run build",
+    "test": "npm --prefix server test"
+  }
+}

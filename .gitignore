@@ -1,0 +1,19 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Environment variables & secrets (NEVER commit real keys)
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# Build outputs & logs
+dist/
+**/dist/
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
