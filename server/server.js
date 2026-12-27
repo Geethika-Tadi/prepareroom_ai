@@ -19,16 +19,27 @@ const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:5173")
   .split(",")
   .map((s) => s.trim())
   .filter(Boolean);
+if (process.env.RENDER_EXTERNAL_URL) {
+  allowedOrigins.push(process.env.RENDER_EXTERNAL_URL.trim());
+}
 if (allowedOrigins.includes("http://localhost:5173") && !allowedOrigins.includes("http://127.0.0.1:5173")) {
   allowedOrigins.push("http://127.0.0.1:5173");
 }
 
 app.use(
-  cors({
-    origin(origin, cb) {
-      if (!origin || allowedOrigins.includes(origin)) return cb(null, true);
-      return cb(new Error("Not allowed by CORS"));
-    },
+  cors((req, cb) => {
+    const origin = req.header("Origin");
+    if (!origin) return cb(null, { origin: true });
+    let sameHost = false;
+    try {
+      sameHost = new URL(origin).host === req.get("host");
+    } catch {}
+    if (sameHost || allowedOrigins.includes(origin)) {
+      return cb(null, { origin: true });
+    }
+    const err = new Error("Not allowed by CORS");
+    err.status = 403;
+    return cb(err);
   })
 );
 app.use(express.json({ limit: "1mb" }));
