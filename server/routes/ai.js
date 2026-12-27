@@ -681,19 +681,25 @@ function analyzeResumeLocally({ role, company, resume, jobDescription }) {
 
 router.post("/resume-scan", wrap(async (req, res) => {
   const { role = "", company = "", experience = "Fresher", resume = "", jobDescription = "" } = req.body;
-  if (!role.trim() || resume.trim().length < 20) {
-    return res.status(400).json({ message: "Enter a job role and paste or upload your resume first" });
+  if (resume.trim().length < 20) {
+    return res.status(400).json({ message: "Upload or paste your resume first (at least a few lines)" });
   }
+  const effectiveRole = role.trim() || (company.trim() ? `${company.trim()} Candidate` : "Software Developer");
 
   if (!hasGeminiKey()) {
-    return res.json({ ...analyzeResumeLocally({ role, company, resume, jobDescription }), mode: "local" });
+    return res.json({
+      ...analyzeResumeLocally({ role: effectiveRole, company, resume, jobDescription }),
+      targetRole: effectiveRole,
+      targetCompany: company.trim() || "General",
+      mode: "local",
+    });
   }
 
-  const out = await geminiJson(`Analyze this candidate resume for ${role}${company ? ` at ${company}` : ""} (${experience}).
+  const out = await geminiJson(`Analyze this candidate resume as an ATS & technical recruiter for ${effectiveRole}${company ? ` at ${company}` : ""} (${experience}).
 Job Description: ${jobDescription.slice(0, 1500) || "(none provided)"}
 Resume: ${resume.slice(0, 5000)}
 
-Reply ONLY with JSON: {"matchScore": integer 0-100, "matchedSkills": ["skill1","skill2"], "missingSkills": ["skill1","skill2"], "tips": ["concrete resume improvement 1","tip 2","tip 3"], "summary": "1-2 sentence assessment"}`, { fast: true });
+Reply ONLY with JSON: {"matchScore": integer 0-100, "matchedSkills": ["skill1","skill2"], "missingSkills": ["skill1","skill2"], "tips": ["concrete resume improvement 1","tip 2","tip 3"], "summary": "1-2 sentence ATS assessment for ${company || effectiveRole}"}`, { fast: true });
 
   res.json({
     matchScore: Math.max(0, Math.min(100, Math.round(Number(out.matchScore) || 60))),
@@ -701,6 +707,8 @@ Reply ONLY with JSON: {"matchScore": integer 0-100, "matchedSkills": ["skill1","
     missingSkills: Array.isArray(out.missingSkills) ? out.missingSkills.slice(0, 8).map(String) : [],
     tips: Array.isArray(out.tips) ? out.tips.slice(0, 4).map(String) : [],
     summary: String(out.summary || ""),
+    targetRole: effectiveRole,
+    targetCompany: company.trim() || "General",
     mode: "gemini",
   });
 }));

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useOutletContext } from "react-router-dom";
 import { api } from "../api.js";
 import { useAuth } from "../AuthContext.jsx";
@@ -35,23 +35,70 @@ export default function Setup() {
   const [savingProfile, setSavingProfile] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [scanResult, setScanResult] = useState(null);
+  const [scanErr, setScanErr] = useState("");
+  const scanTimerRef = useRef(null);
+  const scanSeqRef = useRef(0);
 
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+
+  const runAtsScan = useCallback(async (payload) => {
+    const resumeText = (payload.resume || "").trim();
+    if (resumeText.length < 20) return;
+    const seq = ++scanSeqRef.current;
+    setScanErr("");
+    setScanning(true);
+    try {
+      const res = await api("/ai/resume-scan", {
+        method: "POST",
+        body: {
+          role: payload.role,
+          company: payload.company,
+          experience: payload.experience,
+          resume: resumeText,
+          jobDescription: payload.jobDescription,
+        },
+      });
+      if (seq === scanSeqRef.current) {
+        setScanResult(res);
+      }
+    } catch (ex) {
+      if (seq === scanSeqRef.current) {
+        setScanErr(ex.message);
+      }
+    }
+    if (seq === scanSeqRef.current) {
+      setScanning(false);
+    }
+  }, []);
+
+  /* Auto-run ATS Score Checker whenever resume + company/role change */
+  useEffect(() => {
+    if (f.resume.trim().length < 20) {
+      setScanResult(null);
+      return;
+    }
+    if (scanTimerRef.current) clearTimeout(scanTimerRef.current);
+    scanTimerRef.current = setTimeout(() => {
+      runAtsScan(f);
+    }, 650);
+    return () => clearTimeout(scanTimerRef.current);
+  }, [f.resume, f.company, f.role, f.experience, runAtsScan]);
 
   const upload = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
     setFileName(file.name);
     setIsErr(false);
-    setMsg("Extracting text from your resume…");
+    setMsg("Extracting text from your resume & checking ATS score…");
     try {
       const form = new FormData();
       form.append("file", file);
       const d = await api("/ai/resume", { method: "POST", form });
-      setF((p) => ({ ...p, resume: d.text }));
-      setScanResult(null);
+      const nextState = { ...f, resume: d.text };
+      setF(nextState);
       await saveProfile({ savedResume: d.text, savedResumeName: file.name }).catch(() => {});
-      setMsg("Resume loaded & saved to your profile! You can scan your match score or start.");
+      setMsg("Resume loaded & saved! Check your live ATS Score on the right.");
+      runAtsScan(nextState);
     } catch (ex) {
       setIsErr(true);
       setMsg(ex.message);
@@ -74,29 +121,6 @@ export default function Setup() {
       setMsg(ex.message);
     }
     setSavingProfile(false);
-  };
-
-  const scanResume = async () => {
-    setIsErr(false);
-    setScanning(true);
-    setMsg("");
-    try {
-      const res = await api("/ai/resume-scan", {
-        method: "POST",
-        body: {
-          role: f.role,
-          company: f.company,
-          experience: f.experience,
-          resume: f.resume,
-          jobDescription: f.jobDescription,
-        },
-      });
-      setScanResult(res);
-    } catch (ex) {
-      setIsErr(true);
-      setMsg(ex.message);
-    }
-    setScanning(false);
   };
 
   const start = async (e) => {
@@ -125,6 +149,10 @@ export default function Setup() {
     }
   };
 
+  const scoreVal = scanResult?.matchScore ?? 0;
+  const scoreTone = scoreVal >= 75 ? "ok" : scoreVal >= 55 ? "acc" : "warn";
+  const scoreLabel = scoreVal >= 80 ? "Strong ATS Match" : scoreVal >= 60 ? "Good Match" : "Needs More Keywords";
+
   return (
     <div className="grid-2">
       <form className="card" onSubmit={start}>
@@ -137,7 +165,7 @@ export default function Setup() {
           {aiMode === "gemini" && <span className="tag ok">Gemini AI Active</span>}
         </div>
 
-        <label htmlFor="company">Target company (previous interview patterns)</label>
+        <label htmlFor="company">Target company (ATS score &amp; previous interview patterns)</label>
         <input
           id="company"
           value={f.company}
@@ -225,7 +253,7 @@ export default function Setup() {
           <option value="en-GB">English (UK)</option>
         </select>
 
-        <label>Resume (PDF, .txt, or .md)</label>
+        <label>Resume (PDF, .txt, or .md — auto-calculates ATS score)</label>
         <label className="upload-box" htmlFor="file" style={{ margin: 0, cursor: "pointer" }}>
           <div className="flex-wrap">
             <Icon name="upload" size={18} />
@@ -259,59 +287,16 @@ export default function Setup() {
             >
               {savingProfile ? "Saving…" : "Save to Profile"}
             </button>
-            <button
-              type="button"
-              className="btn sm"
-              onClick={scanResume}
-              disabled={scanning || !f.role.trim() || f.resume.trim().length < 20}
-              title="Check your resume match score and missing skills before starting"
-            >
-              <Icon name="sparkles" size={14} />
-              {scanning ? "Scanning…" : "Scan Resume Match"}
-            </button>
           </div>
         </div>
         <textarea
           id="resume-text"
           value={f.resume}
           onChange={set("resume")}
-          placeholder="Paste your skills, projects, and experience here so the AI asks specific follow-ups…"
+          placeholder="Paste your skills, projects, and experience here to see your live ATS score for the selected company…"
         />
 
-        {scanResult && (
-          <div className="note-box" style={{ marginTop: 10 }}>
-            <div className="between">
-              <strong>Resume Match Score</strong>
-              <span className={`tag ${scanResult.matchScore >= 75 ? "ok" : scanResult.matchScore >= 55 ? "acc" : "warn"}`}>
-                {scanResult.matchScore}% Match
-              </span>
-            </div>
-            {scanResult.summary && <p className="xs" style={{ margin: "6px 0" }}>{scanResult.summary}</p>}
-            {scanResult.matchedSkills?.length > 0 && (
-              <div className="flex-wrap" style={{ marginTop: 6 }}>
-                <span className="mute xs">Matched:</span>
-                {scanResult.matchedSkills.map((s) => (
-                  <span key={s} className="tag ok">{s}</span>
-                ))}
-              </div>
-            )}
-            {scanResult.missingSkills?.length > 0 && (
-              <div className="flex-wrap" style={{ marginTop: 6 }}>
-                <span className="mute xs">Add / Revise:</span>
-                {scanResult.missingSkills.map((s) => (
-                  <span key={s} className="tag warn">{s}</span>
-                ))}
-              </div>
-            )}
-            {scanResult.tips?.length > 0 && (
-              <ul className="xs" style={{ margin: "8px 0 0", paddingLeft: 18 }}>
-                {scanResult.tips.map((t, idx) => <li key={idx}>{t}</li>)}
-              </ul>
-            )}
-          </div>
-        )}
-
-        <label htmlFor="jd">Job description highlights (optional)</label>
+        <label htmlFor="jd">Job description highlights (optional — boosts ATS accuracy)</label>
         <textarea
           id="jd"
           style={{ minHeight: 72 }}
@@ -329,6 +314,92 @@ export default function Setup() {
       </form>
 
       <aside className="stack">
+        {/* Prominent Auto-Updating Company ATS Score Checker Card */}
+        <div className="card" style={{ marginBottom: 0 }}>
+          <div className="between" style={{ marginBottom: 10 }}>
+            <div>
+              <h3 style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                <Icon name="award" size={18} /> Company ATS Score Checker
+              </h3>
+              <div className="mute xs">
+                {f.company || f.role
+                  ? `Scoring resume for ${f.company || "General"}${f.role ? ` • ${f.role}` : ""}`
+                  : "Upload resume & pick a company to see your ATS marks"}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn sm"
+              onClick={() => runAtsScan(f)}
+              disabled={scanning || f.resume.trim().length < 20}
+            >
+              <Icon name="refresh" size={14} />
+              {scanning ? "Scoring…" : "Check ATS"}
+            </button>
+          </div>
+
+          {f.resume.trim().length < 20 ? (
+            <div className="note-box" style={{ margin: 0 }}>
+              Upload your PDF/TXT resume or paste your resume text on the left — your <strong>ATS Score (/100)</strong> for the selected company will appear here automatically!
+            </div>
+          ) : scanning && !scanResult ? (
+            <div className="note-box" style={{ margin: 0 }}>
+              Calculating ATS score for {f.company || f.role || "your target role"}…
+            </div>
+          ) : scanErr ? (
+            <p className="bad xs" style={{ margin: 0 }}>{scanErr}</p>
+          ) : scanResult ? (
+            <div className="stack-sm">
+              <div className="between">
+                <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+                  <span style={{ fontSize: 34, fontWeight: 800, fontFamily: "'Plus Jakarta Sans', sans-serif" }}>
+                    {scoreVal}
+                  </span>
+                  <span className="mute">/ 100 ATS Marks</span>
+                </div>
+                <span className={`tag ${scoreTone}`}>{scanning ? "Updating…" : scoreLabel}</span>
+              </div>
+
+              <div className="bar" style={{ margin: "2px 0 6px" }}>
+                <i style={{ width: `${scoreVal}%` }} />
+              </div>
+
+              {scanResult.summary && <p className="xs" style={{ margin: "2px 0" }}>{scanResult.summary}</p>}
+
+              {scanResult.matchedSkills?.length > 0 && (
+                <div>
+                  <div className="mute xs" style={{ marginBottom: 4 }}>Matched Keywords</div>
+                  <div className="flex-wrap">
+                    {scanResult.matchedSkills.map((s) => (
+                      <span key={s} className="tag ok">✓ {s}</span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {scanResult.missingSkills?.length > 0 && (
+                <div>
+                  <div className="mute xs" style={{ marginBottom: 4 }}>Missing / Add for {f.company || "Role"}</div>
+                  <div className="flex-wrap">
+                    {scanResult.missingSkills.map((s) => (
+                      <span key={s} className="tag warn">+ {s}</span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {scanResult.tips?.length > 0 && (
+                <div className="note-box" style={{ marginTop: 4 }}>
+                  <strong className="xs">How to boost your ATS score:</strong>
+                  <ul className="xs" style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+                    {scanResult.tips.map((t, idx) => <li key={idx}>{t}</li>)}
+                  </ul>
+                </div>
+              )}
+            </div>
+          ) : null}
+        </div>
+
         <div className="card" style={{ marginBottom: 0 }}>
           <h3 style={{ marginBottom: 8 }}>What Happens Next</h3>
           <div className="stack-sm">
@@ -378,15 +449,6 @@ export default function Setup() {
             <Icon name="notes" size={15} /> Open AI Study Notes
           </Link>
         </div>
-
-        {aiMode === "local" && (
-          <div className="card" style={{ marginBottom: 0 }}>
-            <div className="tag acc" style={{ marginBottom: 6 }}>Local AI Mode</div>
-            <p className="mute xs" style={{ margin: 0 }}>
-              Built-in company patterns, project-aware questions, and fluency scoring are active. Add your <code>GEMINI_API_KEY</code> in <code>server/.env</code> anytime for live Gemini generation.
-            </p>
-          </div>
-        )}
       </aside>
     </div>
   );
