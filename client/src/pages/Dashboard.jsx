@@ -96,10 +96,14 @@ function TrendChart({ sessions }) {
 }
 
 export default function Dashboard() {
-  const { user } = useAuth();
+  const { user, saveProfile } = useAuth();
   const { openChat } = useOutletContext() || {};
   const [sessions, setSessions] = useState(null);
   const [search, setSearch] = useState("");
+  const [showResume, setShowResume] = useState(false);
+  const [resumeDraft, setResumeDraft] = useState("");
+  const [resumeMsg, setResumeMsg] = useState("");
+  const [savingResume, setSavingResume] = useState(false);
   const [err, setErr] = useState("");
 
   useEffect(() => {
@@ -150,6 +154,45 @@ export default function Dashboard() {
     .sort((a, b) => b.lowCount - a.lowCount || a.avg - b.avg)
     .slice(0, 6);
 
+  const toggleResumeViewer = () => {
+    if (!showResume) {
+      setResumeDraft(user?.savedResume || "");
+      setResumeMsg("");
+    }
+    setShowResume((v) => !v);
+  };
+
+  const handleResumeSave = async () => {
+    setSavingResume(true);
+    setResumeMsg("");
+    try {
+      await saveProfile({
+        savedResume: resumeDraft,
+        savedResumeName: user?.savedResumeName || "Saved Resume",
+      });
+      setResumeMsg("Saved! Your updated resume will auto-load for ATS checks & interviews.");
+    } catch (e) {
+      setResumeMsg(e.message);
+    }
+    setSavingResume(false);
+  };
+
+  const handleResumeFileUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setResumeMsg("Extracting text from new resume…");
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const d = await api("/ai/resume", { method: "POST", form });
+      setResumeDraft(d.text);
+      await saveProfile({ savedResume: d.text, savedResumeName: file.name });
+      setResumeMsg(`Updated profile resume to ${file.name}!`);
+    } catch (ex) {
+      setResumeMsg(ex.message);
+    }
+  };
+
   const q = search.trim().toLowerCase();
   const visibleSessions = sessions.filter(
     (s) =>
@@ -171,7 +214,15 @@ export default function Dashboard() {
               🔥 {streak} day{streak === 1 ? "" : "s"} practice streak
             </span>
             {user?.savedResume && (
-              <span className="tag ok">✓ Resume saved in profile</span>
+              <button
+                type="button"
+                className="tag ok"
+                style={{ cursor: "pointer" }}
+                onClick={toggleResumeViewer}
+                title="Click to view or edit your saved resume"
+              >
+                ✓ {user.savedResumeName || "Resume saved"} • {showResume ? "Hide" : "View / Edit"}
+              </button>
             )}
           </div>
           <h1>Your AI Interview Studio</h1>
@@ -193,6 +244,42 @@ export default function Dashboard() {
           )}
         </div>
       </section>
+
+      {showResume && (
+        <div className="card">
+          <div className="between" style={{ marginBottom: 10 }}>
+            <div>
+              <h3>Saved Profile Resume {user?.savedResumeName ? `(${user.savedResumeName})` : ""}</h3>
+              <div className="mute xs">This is the resume text used for ATS Score Checks and AI interview questions</div>
+            </div>
+            <div className="flex-wrap">
+              <label className="btn sm" style={{ margin: 0, cursor: "pointer" }}>
+                <Icon name="upload" size={14} /> Replace File
+                <input type="file" accept=".pdf,.txt,.md" onChange={handleResumeFileUpload} style={{ display: "none" }} />
+              </label>
+              <Link className="btn pri sm" to="/setup">
+                <Icon name="award" size={14} /> Check ATS Score
+              </Link>
+              <button type="button" className="icon-btn" onClick={() => setShowResume(false)} aria-label="Close resume viewer">
+                <Icon name="x" size={16} />
+              </button>
+            </div>
+          </div>
+
+          <textarea
+            value={resumeDraft}
+            onChange={(e) => setResumeDraft(e.target.value)}
+            style={{ minHeight: 190 }}
+          />
+
+          <div className="between" style={{ marginTop: 10 }}>
+            <span className="mute xs">{resumeMsg || `${resumeDraft.length} characters`}</span>
+            <button type="button" className="btn pri sm" onClick={handleResumeSave} disabled={savingResume || !resumeDraft.trim()}>
+              {savingResume ? "Saving…" : "Save Resume Changes"}
+            </button>
+          </div>
+        </div>
+      )}
 
       {err && <p className="bad">{err}</p>}
 

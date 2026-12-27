@@ -41,6 +41,12 @@ export default function Setup() {
 
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
 
+  useEffect(() => {
+    if (!user?.savedResume) return;
+    setF((p) => (p.resume ? p : { ...p, resume: user.savedResume, company: p.company || user.targetCompany || "", role: p.role || user.targetRole || "" }));
+    setFileName((fn) => fn || user.savedResumeName || "");
+  }, [user?.savedResume, user?.savedResumeName, user?.targetCompany, user?.targetRole]);
+
   const runAtsScan = useCallback(async (payload) => {
     const resumeText = (payload.resume || "").trim();
     if (resumeText.length < 20) return;
