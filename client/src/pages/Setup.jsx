@@ -3,6 +3,7 @@ import { Link, useNavigate, useOutletContext } from "react-router-dom";
 import { api } from "../api.js";
 import { useAuth } from "../AuthContext.jsx";
 import { Icon } from "../components/Icons.jsx";
+import ResumeModal from "../components/ResumeModal.jsx";
 
 const COMPANIES = ["Google", "Amazon", "Microsoft", "Flipkart", "TCS", "Infosys", "Razorpay", "Startup"];
 const ROLES = [
@@ -36,6 +37,7 @@ export default function Setup() {
   const [scanning, setScanning] = useState(false);
   const [scanResult, setScanResult] = useState(null);
   const [scanErr, setScanErr] = useState("");
+  const [showResumeModal, setShowResumeModal] = useState(false);
   const scanTimerRef = useRef(null);
   const scanSeqRef = useRef(0);
 
@@ -287,6 +289,15 @@ export default function Setup() {
             <button
               type="button"
               className="btn sm"
+              onClick={() => setShowResumeModal(true)}
+              disabled={f.resume.trim().length < 10}
+              title="Open PDF preview popup to edit, save, or download your resume"
+            >
+              View PDF / Edit
+            </button>
+            <button
+              type="button"
+              className="btn sm"
               onClick={handleSaveProfile}
               disabled={savingProfile || f.resume.trim().length < 20}
               title="Save this resume & role to your account so it auto-loads next time"
@@ -456,6 +467,18 @@ export default function Setup() {
           </Link>
         </div>
       </aside>
+
+      <ResumeModal
+        open={showResumeModal}
+        onClose={() => setShowResumeModal(false)}
+        initialText={f.resume}
+        initialName={fileName || "Resume.pdf"}
+        onSaved={async (payload) => {
+          await saveProfile(payload);
+          setF((p) => ({ ...p, resume: payload.savedResume }));
+          setFileName(payload.savedResumeName);
+        }}
+      />
     </div>
   );
 }
