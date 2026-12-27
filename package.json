@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node dev.mjs",
     "start": "node server/server.js",
-    "render-build": "npm --prefix server install && npm --prefix client install && npm --prefix client run build",
+    "render-build": "npm --prefix server install --omit=dev && npm --prefix client install --include=dev && npm --prefix client run build",
     "build": "npm --prefix client run build",
     "test": "npm --prefix server test"
   }
